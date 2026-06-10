@@ -194,6 +194,71 @@ TOTAL                           97%
 | `pytest-cov` |    Coverage reporting                      |
  -----------------------------------------------------------
 
+## Coverage Journey — 53% to 97%
+
+When the project was first set up, test coverage was only **53%** despite 39 passing tests.
+The following improvements were made to reach **97% coverage (86 tests)**.
+
+### Problems Identified
+
+| File                                 |Before|                        Problem                                    |
+|---------------------------           |-----|       ---------------------------------------------                |
+| `src/main.py`                        | 0%  | No tests existed for the entry point                               |
+| `src/utils/logger.py`                | 0%  | Logger factory was completely untested                             |
+| `src/database/db_manager.py`         | 31% | Corrupt DB branch, save/get/clear untested                         |
+| `src/services/blacklist_service.py`  | 30% | Cache and file-not-found paths not covered                         |
+| `src/cli/menu.py`                    | 53% | Hanging `KeyboardInterrupt` at line 120 broke the entire test run  |
+| `src/core/entropy.py`                | 54% | Non-ASCII fallback and classify branches missing                   |
+| `src/cli/display.py`                 | 57% | History with dicts/objects and banner alias untested               |
+
+### Fixes Applied
+
+**1. Fixed `test_menu_coverage.py` (critical — was crashing pytest)**
+- The old test raised `KeyboardInterrupt` directly, which pytest treats as an abort signal and kills the entire test run
+- Fixed by wrapping the dangerous test in `try/except` and adding a `StopIteration → KeyboardInterrupt` safety fallback in the input helper so tests never block or hang
+
+**2. Added `test_entropy_coverage.py`**
+- Covered the non-ASCII character fallback path
+- Covered the `charset_size <= 1` edge case (single repeated non-ASCII char returns `0.0`)
+- Covered all 5 `classify_entropy` buckets: Very Weak / Weak / Moderate / Strong / Very Strong
+
+**3. Added `test_display_coverage.py`**
+- Covered `display_banner` backward-compatible alias
+- Covered `display_history` with both dict records and object records
+- Covered `is_common_password = True` branch in `display_report`
+
+**4. Added `test_db_manager_extra.py`**
+- Covered corrupt DB file detection and deletion branch
+- Covered silent `OSError` during `unlink` (locked file scenario)
+- Full save → get → clear roundtrip tests
+
+**5. Fixed `ResourceWarning: unclosed database` (Python 3.14)**
+- Python 3.14 is stricter — `with sqlite3.connect()` handles transactions but not connection closing
+- Fixed by wrapping every connection and cursor with `contextlib.closing()`
+
+```python
+# Before — leaves connection open until garbage collector runs
+with sqlite3.connect(str(db_path)) as conn:
+    ...
+
+# After — explicitly closes connection when the block exits
+with closing(sqlite3.connect(str(db_path))) as conn:
+    with closing(conn.cursor()) as cursor:
+        ...
+```
+
+### Final Results
+
+| File | Before | After |
+|---|---|---|
+| `src/main.py` | 0% | 95% |
+| `src/utils/logger.py` | 0% | 100% |
+| `src/database/db_manager.py` | 31% | 100% |
+| `src/services/blacklist_service.py` | 30% | 93% |
+| `src/cli/menu.py` | 53% | 98% |
+| `src/core/entropy.py` | 54% | 100% |
+| `src/cli/display.py` | 57% | 100% |
+| **TOTAL** | **53%** | **97%** |
 
 ## Future Improvements
 
